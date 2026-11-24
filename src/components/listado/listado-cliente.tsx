@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { ClipboardList, Search, RefreshCw, Download, MapPin } from "lucide-react"
+import { ClipboardList, Search, RefreshCw, Download, MapPin, Filter } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -36,6 +36,7 @@ interface FilaListado {
   totalMinutos: number          // suma de todos los turnos cerrados del colaborador en el período
   cantTurnos: number
   horario: string | null        // horario del servicio programado (filas "Sin fichada")
+  limiteEntradaMin: number | null // hora de entrada + tolerancia en minutos del día (solo filas "Sin fichada" con servicio)
 }
 
 const DIAS_SEMANA = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"] as const
@@ -51,6 +52,26 @@ function formatDuracion(min: number | null): string {
 }
 
 const TODOS_LOS_PUNTOS = "__todos__"
+
+type FiltroEstado = "todos" | "presentes" | "tarde" | "no_llegaron" | "sin_fichar"
+const OPCIONES_ESTADO: { value: FiltroEstado; label: string }[] = [
+  { value: "todos", label: "Todos los estados" },
+  { value: "presentes", label: "Presentes" },
+  { value: "tarde", label: "Llegadas tarde" },
+  { value: "no_llegaron", label: "No llegaron (ya es la hora)" },
+  { value: "sin_fichar", label: "Sin fichar (todos)" },
+]
+
+function horaAMinutos(hm: string): number {
+  const [h, m] = hm.split(":").map(Number)
+  return h * 60 + m
+}
+
+// Minutos transcurridos del día en hora ARG (UTC-3 fijo)
+function minutosAhoraARG(ms: number): number {
+  const d = new Date(ms - 3 * 60 * 60 * 1000)
+  return d.getUTCHours() * 60 + d.getUTCMinutes()
+}
 
 interface ListadoClienteProps {
   colaboradores: ColaboradorConJornada[]
@@ -93,12 +114,17 @@ export function ListadoCliente({
   const router = useRouter()
   const [busqueda, setBusqueda] = useState("")
   const [filtroPunto, setFiltroPunto] = useState(TODOS_LOS_PUNTOS)
+  const [filtroEstado, setFiltroEstado] = useState<FiltroEstado>("todos")
+  const [ahora, setAhora] = useState(() => Date.now())
   const [modalFichada, setModalFichada] = useState(false)
 
   // Auto-refresh cada 30s solo si estamos viendo hoy en hora ARG
   useEffect(() => {
     if (fechaInicial !== hoyARG()) return
-    const id = setInterval(() => router.refresh(), 15_000)
+    const id = setInterval(() => {
+      router.refresh()
+      setAhora(Date.now())
+    }, 15_000)
     return () => clearInterval(id)
   }, [fechaInicial, router])
 
@@ -151,6 +177,7 @@ export function ListadoCliente({
           puntoId: ref?.punto_fichaje_id ?? null,
           minutos: duraciones[idx],
           horario: null,
+          limiteEntradaMin: null,
         }
       })
 
@@ -178,6 +205,7 @@ export function ListadoCliente({
             puntoId: cj.jornada.punto_fichaje_id,
             minutos: null,
             horario: `${cj.jornada.hora_inicio}–${cj.jornada.hora_fin}`,
+            limiteEntradaMin: horaAMinutos(cj.jornada.hora_inicio) + cj.jornada.tolerancia_min,
           })
         }
       }
@@ -194,6 +222,7 @@ export function ListadoCliente({
           puntoId: puntoAsignadoId,
           minutos: null,
           horario: null,
+          limiteEntradaMin: null,
         })
       }
 
@@ -212,14 +241,32 @@ export function ListadoCliente({
     return Array.from(mapa, ([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre))
   }, [filas])
 
+  // Fila "Sin fichada" con servicio ese día que ya pasó su hora de entrada + tolerancia.
+  // Días pasados: todas. Días futuros: ninguna.
+  const estaAtrasada = useMemo(() => {
+    const hoy = hoyARG()
+    const minutosAhora = minutosAhoraARG(ahora)
+    return (f: FilaListado): boolean => {
+      if (f.entrada || f.salida || f.limiteEntradaMin === null) return false
+      if (fechaInicial < hoy) return true
+      if (fechaInicial > hoy) return false
+      return minutosAhora > f.limiteEntradaMin
+    }
+  }, [ahora, fechaInicial])
+
   const filasFiltradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
     return filas.filter((f) => {
       if (filtroPunto !== TODOS_LOS_PUNTOS && f.puntoId !== filtroPunto) return false
+      if (filtroEstado === "presentes" && !f.entrada) return false
+      if (filtroEstado === "tarde" && f.entrada?.analisis !== "LLEGADA_TARDE") return false
+      if (filtroEstado === "no_llegaron" && !estaAtrasada(f)) return false
+      // "Sin fichar": servicios de ese día sin ninguna fichada (no cuenta a quien no trabaja ese día)
+      if (filtroEstado === "sin_fichar" && (f.entrada || f.salida || f.limiteEntradaMin === null)) return false
       if (q && !`${f.colaborador.nombre} ${f.colaborador.apellido}`.toLowerCase().includes(q)) return false
       return true
     })
-  }, [filas, busqueda, filtroPunto])
+  }, [filas, busqueda, filtroPunto, filtroEstado, estaAtrasada])
 
   function handleExportar() {
     exportarListadoExcel(filasFiltradas, fechaInicial)
@@ -258,7 +305,7 @@ export function ListadoCliente({
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
           {opcionesPuntos.length > 1 && (
-            <div className="w-full sm:w-auto sm:mr-auto flex items-center gap-2">
+            <div className="w-full sm:w-auto flex items-center gap-2">
               <MapPin size={14} className="text-gray-400 shrink-0" />
               <Select value={filtroPunto} onValueChange={(v) => setFiltroPunto(v ?? TODOS_LOS_PUNTOS)}>
                 <SelectTrigger className="h-9 text-sm w-full sm:w-72">
@@ -280,6 +327,24 @@ export function ListadoCliente({
               )}
             </div>
           )}
+          <div className="w-full sm:w-auto sm:mr-auto flex items-center gap-2">
+            <Filter size={14} className="text-gray-400 shrink-0" />
+            <Select value={filtroEstado} onValueChange={(v) => setFiltroEstado((v as FiltroEstado | null) ?? "todos")}>
+              <SelectTrigger className="h-9 text-sm w-full sm:w-52">
+                <SelectValue>
+                  {OPCIONES_ESTADO.find((o) => o.value === filtroEstado)?.label ?? "Todos los estados"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {OPCIONES_ESTADO.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {filtroEstado !== "todos" && (
+              <span className="text-xs text-gray-400 shrink-0">{filasFiltradas.length}</span>
+            )}
+          </div>
           <Button
             variant="outline"
             size="sm"
@@ -304,10 +369,11 @@ export function ListadoCliente({
       {/* Mobile: cards */}
       <div className="sm:hidden bg-white rounded-xl border border-gray-200 overflow-hidden">
         {filasFiltradas.length === 0 ? (
-          <div className="text-center text-gray-400 py-12 text-sm">Sin registros para esta fecha</div>
+          <div className="text-center text-gray-400 py-12 text-sm">{filtroEstado === "todos" ? "Sin registros para esta fecha" : "No hay nadie en esta situación"}</div>
         ) : (
           <div className="divide-y divide-gray-100">
-            {filasFiltradas.map(({ colaborador, entrada, salida, esCobertura, edificioReal, nroTurno, minutos, totalMinutos, cantTurnos, horario }) => {
+            {filasFiltradas.map((fila) => {
+              const { colaborador, entrada, salida, esCobertura, edificioReal, nroTurno, minutos, totalMinutos, cantTurnos, horario } = fila
               const analisisEntrada = getAnalisisEntrada(entrada)
               const esTarde = analisisEntrada === "Llegada tarde"
               const esTurnoExtra = nroTurno > 1
@@ -350,7 +416,9 @@ export function ListadoCliente({
                           ↑ {formatHora(entrada.timestamp)}
                         </span>
                       ) : (
-                        <span className="text-xs text-gray-300">Sin fichada</span>
+                        <span className={`text-xs ${estaAtrasada(fila) ? "font-semibold text-red-500" : "text-gray-300"}`}>
+                          {estaAtrasada(fila) ? "Atrasado · sin fichar" : "Sin fichada"}
+                        </span>
                       )}
                       {salida && (
                         <span className="text-xs text-gray-500">↓ {formatHora(salida.timestamp)}</span>
@@ -393,11 +461,12 @@ export function ListadoCliente({
             {filasFiltradas.length === 0 ? (
               <tr>
                 <td colSpan={7} className="text-center text-gray-400 py-12">
-                  Sin registros para esta fecha
+                  {filtroEstado === "todos" ? "Sin registros para esta fecha" : "No hay nadie en esta situación"}
                 </td>
               </tr>
             ) : (
-              filasFiltradas.map(({ colaborador, entrada, salida, esCobertura, edificioReal, nroTurno, minutos, totalMinutos, cantTurnos, horario }) => {
+              filasFiltradas.map((fila) => {
+                const { colaborador, entrada, salida, esCobertura, edificioReal, nroTurno, minutos, totalMinutos, cantTurnos, horario } = fila
                 const analisisEntrada = getAnalisisEntrada(entrada)
                 const analisisSalida = getAnalisisSalida(salida)
                 const esTarde = analisisEntrada === "Llegada tarde"
@@ -467,7 +536,9 @@ export function ListadoCliente({
                           </span>
                         )}
                         {!entrada && (
-                          <span className="text-xs text-gray-400">Sin fichada</span>
+                          estaAtrasada(fila)
+                            ? <span className="text-xs font-semibold text-red-500">Atrasado · sin fichar</span>
+                            : <span className="text-xs text-gray-400">Sin fichada</span>
                         )}
                       </div>
                     </td>
