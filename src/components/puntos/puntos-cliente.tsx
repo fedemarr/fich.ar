@@ -36,9 +36,10 @@ interface PuntosClienteProps {
   empresaLogoUrl: string | null
   descansosHabilitados: boolean
   modoClases?: boolean
+  mostrarCodigoErp?: boolean
 }
 
-export function PuntosCliente({ puntos, colaboradores, empresaId, empresaNombre, empresaLogoUrl, descansosHabilitados, modoClases = false }: PuntosClienteProps) {
+export function PuntosCliente({ puntos, colaboradores, empresaId, empresaNombre, empresaLogoUrl, descansosHabilitados, modoClases = false, mostrarCodigoErp = false }: PuntosClienteProps) {
   const router = useRouter()
   const [dialogoAbierto, setDialogoAbierto] = useState(false)
   const [importarAbierto, setImportarAbierto] = useState(false)
@@ -217,6 +218,9 @@ export function PuntosCliente({ puntos, colaboradores, empresaId, empresaNombre,
 
                 <div className="flex items-center gap-4 text-sm text-gray-500">
                   <span>Radio: <strong className="text-gray-700">{p.radio_metros}m</strong></span>
+                  {mostrarCodigoErp && (
+                    <span>ERP: {p.codigo_erp ? <strong className="text-gray-700">{p.codigo_erp}</strong> : <span className="text-amber-600">sin código</span>}</span>
+                  )}
                   <span>
                     <button
                       className="text-[#2563EB] hover:underline font-medium"
@@ -316,6 +320,7 @@ export function PuntosCliente({ puntos, colaboradores, empresaId, empresaNombre,
         open={dialogoAbierto}
         punto={editando}
         empresaId={empresaId}
+        mostrarCodigoErp={mostrarCodigoErp}
         onClose={() => setDialogoAbierto(false)}
         onSuccess={() => { router.refresh(); setDialogoAbierto(false) }}
       />

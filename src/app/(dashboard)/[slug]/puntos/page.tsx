@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma"
 import { redirect } from "next/navigation"
 import { PuntosCliente } from "@/components/puntos/puntos-cliente"
 import { getPuntos } from "@/lib/queries"
+import { empresaIntegraErp } from "@/lib/erp-horas"
 
 export default async function PuntosPage({
   params,
@@ -20,7 +21,7 @@ export default async function PuntosPage({
     getPuntos(empresaId),
     prisma.empresa.findUnique({
       where: { id: empresaId },
-      select: { logo_url: true, descanso_wa: true, fichaje_por_clase: true },
+      select: { logo_url: true, descanso_wa: true, fichaje_por_clase: true, slug: true },
     }),
     prisma.colaborador.findMany({
       where: { empresa_id: empresaId, estado: "ACTIVO", deleted_at: null },
@@ -37,6 +38,7 @@ export default async function PuntosPage({
       empresaNombre={empresaNombre}
       empresaLogoUrl={empresaData?.logo_url ?? null}
       descansosHabilitados={empresaData?.descanso_wa ?? true}
+      mostrarCodigoErp={empresaIntegraErp(empresaData?.slug)}
       modoClases={empresaData?.fichaje_por_clase ?? false}
     />
   )

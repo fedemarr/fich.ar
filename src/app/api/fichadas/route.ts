@@ -1,9 +1,10 @@
-import { NextResponse } from "next/server"
+import { NextResponse, after } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { z } from "zod"
 import { calcularAnalisis } from "@/lib/jornadas"
 import { verificarAcceso } from "@/lib/auth-helpers"
 import { registrarAudit } from "@/lib/audit"
+import { sincronizarErpColaborador } from "@/lib/erp-horas"
 
 const schema = z.object({
   colaborador_id: z.string(),
@@ -64,6 +65,9 @@ export async function POST(req: Request) {
     entidad_id: fichada.id,
     detalle: { colaborador_id, tipo, timestamp, metodo },
   })
+
+  // ERP Ohlimpia: una fichada cargada a mano puede cerrar o corregir un turno → reenviar ese día
+  after(() => sincronizarErpColaborador(empresaId, colaborador_id, ts))
 
   return NextResponse.json(fichada, { status: 201 })
 }

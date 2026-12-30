@@ -9,6 +9,7 @@ const schema = z.object({
   latitud: z.number().min(-90).max(90),
   longitud: z.number().min(-180).max(180),
   radio_metros: z.number().min(50).max(2000),
+  codigo_erp: z.string().trim().max(60).nullable().optional(),
 })
 
 export async function GET() {
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Datos inválidos" }, { status: 400 })
 
   const punto = await prisma.puntoFichaje.create({
-    data: { ...parsed.data, empresa_id: session.user.empresaId },
+    data: { ...parsed.data, codigo_erp: parsed.data.codigo_erp || null, empresa_id: session.user.empresaId },
   })
 
   invalidateTag(tags.puntos(session.user.empresaId))

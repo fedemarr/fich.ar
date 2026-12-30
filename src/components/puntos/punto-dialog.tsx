@@ -17,6 +17,7 @@ const schema = z.object({
   latitud: z.coerce.number().min(-90).max(90),
   longitud: z.coerce.number().min(-180).max(180),
   radio_metros: z.coerce.number().min(50).max(2000),
+  codigo_erp: z.string().trim().max(60).optional(),
 })
 
 type FormData = z.infer<typeof schema>
@@ -25,11 +26,13 @@ interface PuntoDialogProps {
   open: boolean
   punto: PuntoFichaje | null
   empresaId: string
+  // Solo Ohlimpia: código del servicio en su ERP, para mandarle las horas fichadas
+  mostrarCodigoErp?: boolean
   onClose: () => void
   onSuccess: () => void
 }
 
-export function PuntoDialog({ open, punto, onSuccess, onClose }: PuntoDialogProps) {
+export function PuntoDialog({ open, punto, mostrarCodigoErp = false, onSuccess, onClose }: PuntoDialogProps) {
   const esEdicion = !!punto
   const [obteniendoGps, setObteniendoGps] = useState(false)
 
@@ -49,6 +52,7 @@ export function PuntoDialog({ open, punto, onSuccess, onClose }: PuntoDialogProp
         latitud: punto.latitud,
         longitud: punto.longitud,
         radio_metros: punto.radio_metros,
+        codigo_erp: punto.codigo_erp ?? "",
       })
     } else {
       reset({ radio_metros: 200 })
@@ -73,10 +77,11 @@ export function PuntoDialog({ open, punto, onSuccess, onClose }: PuntoDialogProp
   async function onSubmit(data: FormData) {
     const url = esEdicion ? `/api/puntos/${punto.id}` : "/api/puntos"
     const method = esEdicion ? "PUT" : "POST"
+    const { codigo_erp, ...resto } = data
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
+      body: JSON.stringify(mostrarCodigoErp ? { ...resto, codigo_erp: codigo_erp || null } : resto),
     })
     if (!res.ok) { toast.error("Error al guardar"); return }
     toast.success(esEdicion ? "Punto actualizado" : "Punto creado")
@@ -147,6 +152,16 @@ export function PuntoDialog({ open, punto, onSuccess, onClose }: PuntoDialogProp
             <Input type="number" {...register("radio_metros")} />
             {errors.radio_metros && <p className="text-xs text-red-500">{errors.radio_metros.message}</p>}
           </div>
+          {mostrarCodigoErp && (
+            <div className="space-y-1.5">
+              <Label>Código ERP</Label>
+              <Input placeholder="Ej: CHANGO.MORENO" {...register("codigo_erp")} />
+              <p className="text-xs text-gray-400">
+                El código del servicio en el ERP (Ventas → Objetivos). Sin código, las horas de este punto no se envían a la grilla.
+              </p>
+              {errors.codigo_erp && <p className="text-xs text-red-500">{errors.codigo_erp.message}</p>}
+            </div>
+          )}
           <div className="flex gap-2 pt-2">
             <Button type="button" variant="outline" className="flex-1" onClick={onClose}>Cancelar</Button>
             <Button type="submit" className="flex-1 bg-[#2563EB] hover:bg-[#1D4ED8] text-white" disabled={isSubmitting}>

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server"
+import { NextResponse, after } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { calcularDistanciaMetros } from "@/lib/geo"
 import { calcularAnalisis, encontrarJornadaParaFichada } from "@/lib/jornadas"
@@ -6,6 +6,7 @@ import { rateLimitQR } from "@/lib/rate-limit"
 import { hoyARG } from "@/lib/utils"
 import { buscarTurnoAbierto } from "@/lib/turno-abierto"
 import { clasesDelDia, nombreProfe } from "@/lib/clases"
+import { sincronizarErpColaborador } from "@/lib/erp-horas"
 
 export async function POST(req: Request) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown"
@@ -319,6 +320,9 @@ export async function POST(req: Request) {
       },
     })
   }
+
+  // 7c. ERP Ohlimpia: al cerrar un turno (salida o cierre automático) se mandan las horas, después de responder
+  after(() => sincronizarErpColaborador(punto.empresa_id, colaborador.id, ahora))
 
   // 8. Auto-registrar novedad P/PT al fichar ENTRADA (si no hay novedad o la que hay es AU del cron)
   if (tipoFichada === "ENTRADA") {

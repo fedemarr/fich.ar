@@ -209,6 +209,8 @@ model PuntoFichaje {
   activo             Boolean  @default(true)
   descanso_activo    Boolean  @default(false)
   descanso_inicio    DateTime?
+  // Código del servicio en el ERP de Ohlimpia (Ventas → Objetivos). Sin código, sus horas no se envían.
+  codigo_erp         String?
   created_at   DateTime @default(now())
   updated_at   DateTime @updatedAt
 

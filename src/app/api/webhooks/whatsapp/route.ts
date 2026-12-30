@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server"
+import { NextResponse, after } from "next/server"
 import { createHmac } from "crypto"
 import { prisma } from "@/lib/prisma"
 import { rateLimitWA } from "@/lib/rate-limit"
@@ -13,6 +13,7 @@ import {
 import { calcularAnalisis, encontrarJornadaParaFichada } from "@/lib/jornadas"
 import { calcularDistanciaMetros } from "@/lib/geo"
 import { hoyARG } from "@/lib/utils"
+import { sincronizarErpColaborador } from "@/lib/erp-horas"
 
 // GET — Meta webhook verification
 export async function GET(req: Request) {
@@ -234,6 +235,9 @@ async function manejarMensaje(from: string, msg: WAMessage) {
             analisis: "SALIDA_EN_TIEMPO",
           },
         })
+        // ERP Ohlimpia: el turno anterior quedó cerrado → mandar sus horas después de responder
+        const empresaAuto = estado.empresa_id, colabAuto = estado.colaborador_id
+        after(() => sincronizarErpColaborador(empresaAuto, colabAuto, ahoraAutoClose))
         const horaAutoClose = ahoraAutoClose.toLocaleTimeString("es-AR", {
           hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires",
         })
@@ -649,6 +653,9 @@ async function procesarFichada(
       es_cobertura: esCobertura,
     },
   })
+
+  // ERP Ohlimpia: salida (o cierre automático del turno anterior) → mandar las horas después de responder
+  after(() => sincronizarErpColaborador(empresaId, colaboradorId, ahora))
 
   await prisma.webhookWA.updateMany({
     where: { from_number: from, procesado: false },

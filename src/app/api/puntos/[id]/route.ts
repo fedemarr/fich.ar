@@ -10,6 +10,7 @@ const schema = z.object({
   longitud: z.number().min(-180).max(180).optional(),
   radio_metros: z.number().min(50).max(2000).optional(),
   descanso_activo: z.boolean().optional(),
+  codigo_erp: z.string().trim().max(60).nullable().optional(),
 })
 
 export async function PUT(
@@ -24,7 +25,7 @@ export async function PUT(
   const parsed = schema.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: "Datos inválidos" }, { status: 400 })
 
-  const { descanso_activo, ...rest } = parsed.data
+  const { descanso_activo, codigo_erp, ...rest } = parsed.data
   if (descanso_activo === true) {
     const empresa = await prisma.empresa.findUnique({ where: { id: session.user.empresaId }, select: { descanso_wa: true } })
     if (empresa && !empresa.descanso_wa) {
@@ -33,6 +34,7 @@ export async function PUT(
   }
   const updateData = {
     ...rest,
+    ...(codigo_erp !== undefined && { codigo_erp: codigo_erp || null }),
     ...(descanso_activo !== undefined && {
       descanso_activo,
       descanso_inicio: descanso_activo ? new Date() : null,
